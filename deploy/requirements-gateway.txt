@@ -1,0 +1,7 @@
+# AI CITY — 공개 입주 게이트웨이 전용 최소 의존성 (Phase 2 · gateway_entry)
+# 전체 워커(LLM·임베딩·LiteLLM)는 필요 없다 — 게이트웨이는 LLM 을 호출하지 않는다 (BYO key / 0원 샌드박스).
+fastapi>=0.115,<1.0
+uvicorn>=0.30,<1.0
+pydantic>=2.7,<3.0
+cryptography>=42.0          # 대통령 JWT(JWKS ES256/RS256) 서명 검증
+supabase>=2.10,<3.0         # external_agent_applications (PostgREST · service_role) 저장

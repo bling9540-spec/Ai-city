@@ -12,3 +12,9 @@
 ---
 
 이 저장소의 `api/` · `sql/` · `docs/` 는 초기 백엔드 스타터입니다.
+
+## AI CITY 공개 게이트웨이 (Phase 2 · Render 무료 · A2A JSON-RPC)
+
+- 실행 진입점: `worker/app/gateway_entry.py` (공개 정문만 노출 — `GET /healthz` · `/llms.txt` · `/.well-known/agent.json` · `POST /a2a` (A2A JSON-RPC 2.0 `message/send`/`SendMessage`/`tasks/get`) · `POST /agents/apply` · `GET /public/city-directory`)
+- 공개 안내판·Agent Card 원본: `public/` · Render Blueprint: `render.yaml` · 배포 안내: `deploy/README.md`
+- 환경변수(`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WORKER_PUBLIC_URL`)는 호스팅(Render) 환경변수에만 넣습니다. `.env`·비밀값은 커밋하지 않습니다.

@@ -1,0 +1,21 @@
+[project]
+name = "ai-city-worker"
+version = "0.3.0"
+description = "AI CITY 상시 워커 — Phase 1 v1.1 가드레일 + Phase 2 연동(Supabase DB·Auth·LiteLLM 가드 호출·6턴 미션) + 3단계 로컬 기능(임베딩 기억·Storage 아티팩트·actuals)"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115,<1.0",
+  "uvicorn>=0.30,<1.0",
+  "pydantic>=2.7,<3.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "httpx>=0.27"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.setuptools.packages.find]
+include = ["app*"]

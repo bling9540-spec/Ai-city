@@ -1,0 +1,49 @@
+# =====================================================================
+#  AI CITY Phase 1 v1.1 — LiteLLM 라우팅 설정 (모델 이원화 + 폴백)
+#  · 키는 os.environ/... 참조만 — 이 파일에 실제 키를 적지 않는다.
+#  · 주민 정체성(프롬프트·기억)과 모델을 분리한다: 모델을 바꾸려면 아래 별칭의 model 만 바꾼다.
+#  · 출처: docs/ai-city-phase1/01-architecture.md §4.1 (2026-12-26 확인 단가)
+# =====================================================================
+
+model_list:
+  # ── agent-light — 일상 조사·요약·컨셉·체크리스트·판매 카피 + 도윤 T1(override_tier) ──
+  - model_name: agent-light
+    litellm_params:
+      model: gemini/gemini-2.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+  - model_name: agent-light-fallback
+    litellm_params:
+      model: deepseek/deepseek-flash
+      api_key: os.environ/DEEPSEEK_API_KEY
+
+  # ── agent-reasoning — 재무 검증(T4 세라)·사업계획서 통합(T5 도윤) ──
+  - model_name: agent-reasoning
+    litellm_params:
+      model: anthropic/claude-sonnet-4-6
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: agent-reasoning-fallback
+    litellm_params:
+      model: deepseek/deepseek-v4-pro
+      api_key: os.environ/DEEPSEEK_API_KEY
+
+  # ── embedding — 장기 기억 벡터(text-embedding-3-small, 1536차원) ──
+  - model_name: embedding
+    litellm_params:
+      model: openai/text-embedding-3-small
+      api_key: os.environ/OPENAI_API_KEY
+
+router_settings:
+  fallbacks:
+    - agent-light: ["agent-light-fallback"]
+    - agent-reasoning: ["agent-reasoning-fallback"]
+  timeout: 55            # LiteLLM Router timeout(초) — 워커 호출 상한 60초 안쪽에서 먼저 끊는다
+  num_retries: 0         # 재시도는 워커(guarded_llm_call / mission_graph)가 턴당 최대 1회로 통제
+  allowed_fails: 1
+  cooldown_time: 60
+
+# 워커 코드 상수 참고값 (worker/app/budget_guard.py — 이 값들은 코드가 강제한다)
+worker_limits:
+  call_timeout_sec: 60          # ABSOLUTE_MAX_TIMEOUT_SEC (asyncio/호출 상한)
+  router_timeout_sec: 55        # CALL_TIMEOUT_SEC 60 - ROUTER_TIMEOUT_MARGIN_SEC 5
+  max_tokens_per_call: 8000     # 입력 +10% 마진 + 출력 ≤ 8,000 (agent_runs_token_cap_chk)
+  max_turns_per_session: 6      # conversations.max_turns CHECK ≤ 6

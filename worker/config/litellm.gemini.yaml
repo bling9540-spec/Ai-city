@@ -1,0 +1,34 @@
+# =====================================================================
+#  AI CITY — Gemini 무료 티어 전용 라우팅 (LLM_PROVIDER=gemini)
+#  · 2026-12-28: v1beta/models 조회 + Gemini API 가격표(Free Tier) 확인 후 고정
+#      - 모델: gemini-3.5-flash-lite (Free Tier: 입력·출력 Free of charge)
+#      - 기본 thinking_level = MINIMAL → 구조화 JSON 추출·요약에 적합
+#  · agent-reasoning(세라 T4 · 도윤 T5)도 같은 Gemini 무료 모델로 폴백한다
+#    — Anthropic 잔액 $0 이어도 6턴 파일럿을 끝까지 실행할 수 있다.
+#  · 키는 os.environ/... 참조만 — 이 파일에 실제 키를 적지 않는다.
+#  · 기본 이원화 설정은 config/litellm.yaml 그대로다(LLM_PROVIDER=auto 일 때 사용).
+# =====================================================================
+
+model_list:
+  - model_name: agent-light
+    litellm_params:
+      model: gemini/gemini-3.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: agent-reasoning
+    litellm_params:
+      model: gemini/gemini-3.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+
+router_settings:
+  timeout: 55            # LiteLLM Router timeout(초) — 워커 호출 상한 60초 안쪽에서 먼저 끊는다
+  num_retries: 0         # 재시도는 워커(guarded_llm_call / mission_graph)가 턴당 최대 1회로 통제
+  allowed_fails: 1
+  cooldown_time: 60
+
+# 워커 코드 상수 참고값 (worker/app/budget_guard.py — 이 값들은 코드가 강제한다)
+worker_limits:
+  call_timeout_sec: 60          # ABSOLUTE_MAX_TIMEOUT_SEC (asyncio/호출 상한)
+  router_timeout_sec: 55        # CALL_TIMEOUT_SEC 60 - ROUTER_TIMEOUT_MARGIN_SEC 5
+  max_tokens_per_call: 8000     # 입력 +10% 마진 + 출력 ≤ 8,000 (agent_runs_token_cap_chk)
+  max_turns_per_session: 6      # conversations.max_turns CHECK ≤ 6

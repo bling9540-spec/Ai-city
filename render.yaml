@@ -1,0 +1,30 @@
+# AI CITY — 공개 입주 게이트웨이 (Phase 2) · Render Blueprint
+# 무료 플랜(free) · 0원 · 카드 등록 없이 HTTPS 공개 주소(https://<service>.onrender.com) 발급.
+# 이 파일은 Render 에 연결할 저장소의 "루트"에 둔다 (이 프로젝트에서는 ai-city/ 폴더가 저장소 루트).
+# 공개 경로: GET /healthz · /llms.txt · /.well-known/agent.json · POST /a2a (A2A JSON-RPC message/send) · POST /agents/apply · GET /public/city-directory
+# 자세한 절차와 A2A message/send 스모크 검증은 deploy/README.md · deploy/smoke_a2a.sh 참고.
+services:
+  - type: web
+    name: ai-city-gateway
+    runtime: python
+    plan: free
+    branch: main
+    autoDeployTrigger: commit
+    # 저장소 루트 = ai-city/ 기준 경로
+    buildCommand: pip install -r deploy/requirements-gateway.txt
+    startCommand: uvicorn app.gateway_entry:app --app-dir worker --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      - key: TZ
+        value: Asia/Seoul
+      # 아래 3개는 Blueprint 승인 화면에서 입력한다 (저장소에 값이 적히지 않음)
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: WORKER_PUBLIC_URL
+        sync: false   # 예: https://ai-city-gateway.onrender.com — Agent Card 의 url = {WORKER_PUBLIC_URL}/a2a 로 채운다
+      - key: REQUIRE_AAL2
+        value: "false"

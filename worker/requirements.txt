@@ -1,0 +1,14 @@
+# AI CITY 워커 의존성
+# ── 1단계(뼈대·dry-run·가드레일) 필수 ─────────────────────────────────────
+fastapi>=0.115,<1.0
+uvicorn>=0.30,<1.0
+pydantic>=2.7,<3.0
+
+# ── 2단계(Supabase DB·실LLM) — 지연 import 라 없어도 dry-run·테스트는 동작 ──
+supabase>=2.10,<3.0          # PostgREST 클라이언트 (SUPABASE_URL·SUPABASE_SERVICE_ROLE_KEY)
+litellm>=1.55                # Router: agent-light/agent-reasoning + 폴백 (config/litellm.yaml)
+PyYAML>=6.0                  # config/litellm.yaml 파싱
+cryptography>=42.0           # Supabase JWKS(ES256/RS256) JWT 서명 검증 — PyJWT 없이 직접 검증
+
+# ── 선택 ──────────────────────────────────────────────────────────────────
+# psycopg[binary,pool]>=3.2  # SUPABASE_DB_URL 직결(advisory lock·핑) — 없어도 워커는 단일 프로세스로 동작
