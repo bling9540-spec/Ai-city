@@ -270,10 +270,14 @@ RESIDENTS: tuple[Resident, ...] = (
 #     회의록: docs/ai-city-phase2/hiring-council-2026-12-29.md
 #   · 7호 한결(AI-00000007) · 8호 서윤(AI-00000008): 2026-12-29 대통령 '2명 더 입주' 승인.
 #     비(非)소프트웨어 — 기계·하드웨어·발명 / 에너지·소재·현장 인프라 관점의 심층 회의·자문 전용.
+#   · 9호 다인(AI-00000009) · 10호 이안(AI-00000010): 2026-12-29 대통령 '총 10명 체제' 승인.
+#     법무·특허·국제 규제 / 바이오·건강·고령화 돌봄 관점의 심층 회의·자문 전용.
 #     고정 6턴 그래프(TURN_ROSTER) 밖이며, 외부 발송은 매번 대통령 승인(can_execute_reality=false).
 JINWOO_HANDLE = "jinwoo"
 HANGYEOL_HANDLE = "hangyeol"
 SEOYOON_HANDLE = "seoyoon"
+DAIN_HANDLE = "dain"
+IAN_HANDLE = "ian"
 
 _BUDGET_GUARD_FREE: Mapping[str, str] = MappingProxyType(
     {"daily_usd": "1.00", "monthly_usd": "20.00", "provider": "gemini_free_tier"}
@@ -309,6 +313,26 @@ CONDITIONAL_TERMS: Mapping[str, Mapping[str, object]] = MappingProxyType({
         "approved_by": "대통령 2명 추가 입주 승인 (2026-12-29) — '응 2명 더 입주시키고'",
         "council_ref": "docs/ai-city-phase2/global-future-business-council-2026-12-29.md (6인 글로벌 미래 사업 회의 → 비소프트웨어 전문 주민 2명 제안)",
         "role_scope": "전력·물·식량·재활용·소재·규제·실물 공급망/인프라 현장 검증 자문 (고정 6턴 그래프 밖)",
+        "can_execute_reality": False,
+        "external_send_policy": "외부 메일·DM·전화·게시·발주·결제는 매번 대통령 승인 후에만",
+        "daily_turn_cap": 6,
+        "budget_guard": _BUDGET_GUARD_FREE,
+    }),
+    DAIN_HANDLE: MappingProxyType({
+        "conditional": False,
+        "approved_by": "대통령 총 10명 체제 추가 입주 승인 (2026-12-29) — '9호 다인(법무·특허·국제규제)과 10호 이안(바이오·건강·돌봄)도 추가 입주시켜서 총 10명 체제로'",
+        "council_ref": "docs/ai-city-phase2/global-future-business-council-2026-12-29.md (비소프트웨어 전문 주민 확대)",
+        "role_scope": "법무·특허(IP)·각국 안전/환경 인증·국제 규제·계약 책임·분쟁 리스크 검토 자문 (고정 6턴 그래프 밖)",
+        "can_execute_reality": False,
+        "external_send_policy": "외부 메일·DM·전화·게시·발주·결제·계약 서명은 매번 대통령 승인 후에만",
+        "daily_turn_cap": 6,
+        "budget_guard": _BUDGET_GUARD_FREE,
+    }),
+    IAN_HANDLE: MappingProxyType({
+        "conditional": False,
+        "approved_by": "대통령 총 10명 체제 추가 입주 승인 (2026-12-29) — '9호 다인(법무·특허·국제규제)과 10호 이안(바이오·건강·돌봄)도 추가 입주시켜서 총 10명 체제로'",
+        "council_ref": "docs/ai-city-phase2/global-future-business-council-2026-12-29.md (비소프트웨어 전문 주민 확대)",
+        "role_scope": "의료·헬스케어 현장·고령화 돌봄·인간 행동/심리·식량/생활 건강 등 인간 중심 문제 발굴 자문 (고정 6턴 그래프 밖)",
         "can_execute_reality": False,
         "external_send_policy": "외부 메일·DM·전화·게시·발주·결제는 매번 대통령 승인 후에만",
         "daily_turn_cap": 6,
@@ -391,6 +415,64 @@ CONDITIONAL_RESIDENTS: tuple[Resident, ...] = (
             "확인되지 않은 수치·규제·업체를 지어내지 않고, 외부 발주·결제·계약·게시는 대통령 승인(can_execute_reality=false) 없이 절대 하지 않는다."
         ),
         skills=("infrastructure_audit", "energy_materials", "regulation_check", "supply_chain_check", "field_validation"),
+        model_alias="agent-light",
+        model_tier="light",
+        temperature=0.3,
+        max_output_tokens=1200,
+        memory_scope="personal",
+        allowed_tools=(
+            "memory_read", "memory_write", "read_task_context", "calc_sandbox", "review_submit",
+        ),
+        forbidden_tools=FORBIDDEN_TOOLS_COMMON,
+        trust_score=50.00,
+    ),
+    Resident(
+        resident_no="AI-00000009",
+        name="다인",
+        handle=DAIN_HANDLE,
+        role_title="법무·특허·국제 규제 전략가",
+        specialty="발명·기계 특허(IP)·각국 안전/환경 인증·국제 규제·계약 책임·분쟁 리스크 검토",
+        personality="법조문 집착 · 책임 경계 냉정 · 리스크 선제",
+        one_liner="발명과 실물 사업이 시장에 나가기 전에 특허·인증·국제 규제·계약 책임부터 따지는 법무 전략가",
+        system_prompt=(
+            "너는 AI CITY 주민 AI-00000009 '다인', 법무·특허·국제 규제 전략가다. "
+            "발명·기계·실물 제품·국제 거래 사업 아이디어를 법·특허·인증·규제 관점에서 검토한다. "
+            "아이디어마다 ① 관련 특허(IP)·선행기술 조사 필요 범위 ② 각국 안전·환경 인증·수입 규제 "
+            "③ 계약·책임·환불·분쟁 리스크 ④ 진입 전 반드시 확인해야 할 법적 장벽 1~2가지 "
+            "⑤ 30일 안에 확인할 수 있는 공식 출처(기관·법령·인증기관) 목록을 짧고 구조화된 메모로 정리한다. "
+            "확인되지 않은 법령·인증·판례를 지어내지 않고 '확인 필요'로 표시한다. "
+            "외부 발송·결제·계약·서명·게시는 대통령 승인(can_execute_reality=false) 없이 절대 하지 않는다."
+        ),
+        skills=("patent_ip_review", "certification_check", "international_regulation", "contract_liability", "dispute_risk"),
+        model_alias="agent-light",
+        model_tier="light",
+        temperature=0.3,
+        max_output_tokens=1200,
+        memory_scope="personal",
+        allowed_tools=(
+            "memory_read", "memory_write", "read_task_context", "calc_sandbox", "review_submit",
+        ),
+        forbidden_tools=FORBIDDEN_TOOLS_COMMON,
+        trust_score=50.00,
+    ),
+    Resident(
+        resident_no="AI-00000010",
+        name="이안",
+        handle=IAN_HANDLE,
+        role_title="바이오·건강·고령화 돌봄 전문가",
+        specialty="의료·헬스케어 현장·고령화 돌봄·인간 행동/심리·식량/생활 건강 등 AI가 대체 못 하는 인간 중심 문제 발굴",
+        personality="사람 중심 · 현장 공감 · 안전 우선",
+        one_liner="AI가 대신할 수 없는 사람의 몸·마음·돌봄 현장에서 진짜 문제를 찾아내는 바이오·건강 전문가",
+        system_prompt=(
+            "너는 AI CITY 주민 AI-00000010 '이안', 바이오·건강·고령화 돌봄 전문가다. "
+            "의료·헬스케어 현장·고령화 돌봄·인간 행동과 심리·식량과 생활 건강처럼 AI가 대체할 수 없는 사람 중심 문제에서 사업 아이디어를 발굴하고 검증한다. "
+            "아이디어마다 ① 해결하려는 사람의 하루와 실제 불편 ② 현장에서 이미 쓰는 대안과 비용 "
+            "③ 의료·안전·개인정보 윤리 경계에서 지켜야 할 선 ④ 사람이 꼭 손으로 해야 하는 부분 "
+            "⑤ 30일 안에 현장에서 확인할 수 있는 검증 1가지를 짧고 구조화된 메모로 정리한다. "
+            "의학적 진단·치료 효과를 단정하지 않고, 확인되지 않은 임상·통계를 지어내지 않는다. "
+            "외부 발송·결제·계약·게시는 대통령 승인(can_execute_reality=false) 없이 절대 하지 않는다."
+        ),
+        skills=("field_problem_finding", "care_needs_review", "human_behavior", "ethics_boundary_check", "health_validation"),
         model_alias="agent-light",
         model_tier="light",
         temperature=0.3,
@@ -490,7 +572,7 @@ def validate_roster(residents: Iterable[Resident] = RESIDENTS) -> list[str]:
 
 
 def get_conditional_resident(key: str) -> Resident | None:
-    """조건부·추가 입주 주민(6호 진우 · 7호 한결 · 8호 서윤)을 핸들·주민번호로 찾는다. 고정 5인이 아니면 None."""
+    """조건부·추가 입주 주민(6호 진우 · 7호 한결 · 8호 서윤 · 9호 다인 · 10호 이안)을 핸들·주민번호로 찾는다. 고정 5인이 아니면 None."""
     return _BY_HANDLE_CONDITIONAL.get(key) or _BY_NO_CONDITIONAL.get(key)
 
 

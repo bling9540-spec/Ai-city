@@ -298,7 +298,7 @@ def list_residents(settings: Settings = Depends(get_settings)) -> dict:
         "llm_provider": settings.llm_provider,
         "count": len(RESIDENTS),
         "residents": [resident_public_dict(r, provider=settings.llm_provider) for r in RESIDENTS],
-        # 고정 5인 밖 주민 (2026-12-29 — 6호 진우 조건부 입주 · 7호 한결 · 8호 서윤 입주, 고정 5인·TURN_ROSTER 와 분리). 문제가 있으면 빈 목록 + problems 로 알린다.
+        # 고정 5인 밖 주민 (2026-12-29 — 6호 진우 조건부 입주 · 7호 한결 · 8호 서윤 · 9호 다인 · 10호 이안 입주, 고정 5인·TURN_ROSTER 와 분리). 문제가 있으면 빈 목록 + problems 로 알린다.
         "conditional_residents": (
             [conditional_resident_public_dict(r, provider=settings.llm_provider) for r in CONDITIONAL_RESIDENTS]
             if not validate_conditional_resident() else []
