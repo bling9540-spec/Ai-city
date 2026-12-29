@@ -18,6 +18,7 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
+from .daily_idea import DAILY_IDEA_OUTPUT_SCHEMAS, DAILY_IDEA_TURN_DIRECTIVES
 from .residents import Resident, TURN_LABELS, require_resident
 
 # ── [1] 전 주민 공통 규칙 (03-residents-and-pilot §1.4) ──────────────────────
@@ -182,6 +183,33 @@ OUTPUT_SCHEMAS: dict[int, dict[str, Any]] = {
 
 TURN_SCHEMA_KEYS: dict[int, tuple[str, ...]] = {t: tuple(schema.keys()) for t, schema in OUTPUT_SCHEMAS.items()}
 
+# ── 프롬프트 프로필 (기본 pilot = 1호 파일럿 AEO/GEO 그대로 · daily_idea = 매일 신규 사업 아이디어) ──
+PROMPT_PROFILES: dict[str, dict[str, Any]] = {
+    "pilot": {"directives": TURN_DIRECTIVES, "schemas": OUTPUT_SCHEMAS},
+    "daily_idea": {"directives": DAILY_IDEA_TURN_DIRECTIVES, "schemas": DAILY_IDEA_OUTPUT_SCHEMAS},
+}
+
+
+def normalize_profile(profile: str | None) -> str:
+    """프로필 이름 정규화 — 모르는 이름이면 ValueError."""
+    name = (profile or "pilot").strip().lower()
+    if name not in PROMPT_PROFILES:
+        raise ValueError(f"unknown prompt profile: {profile!r} (allowed: {sorted(PROMPT_PROFILES)})")
+    return name
+
+
+def turn_directives_for(profile: str | None = None) -> dict[int, str]:
+    return PROMPT_PROFILES[normalize_profile(profile)]["directives"]
+
+
+def turn_schemas_for(profile: str | None = None) -> dict[int, dict[str, Any]]:
+    return PROMPT_PROFILES[normalize_profile(profile)]["schemas"]
+
+
+def turn_schema_keys(profile: str | None, turn_no: int) -> tuple[str, ...]:
+    schema = turn_schemas_for(profile).get(turn_no)
+    return tuple(schema.keys()) if schema else ()
+
 REPAIR_PROMPT_TEMPLATE = (
     "직전 출력이 JSON 으로 파싱되지 않았습니다(오류: {error}). "
     "설명 문장이나 코드 펜스 없이, 이전 내용을 보존한 채 **유효한 JSON 객체 하나만** 다시 출력하세요. "
@@ -199,8 +227,8 @@ def turn_label(turn_no: int) -> str:
     return TURN_LABELS.get(turn_no, f"T{turn_no}")
 
 
-def format_schema(turn_no: int) -> str:
-    schema = OUTPUT_SCHEMAS.get(turn_no)
+def format_schema(turn_no: int, profile: str | None = None) -> str:
+    schema = turn_schemas_for(profile).get(turn_no)
     if schema is None:
         raise KeyError(f"unknown turn_no: {turn_no}")
     return json.dumps(schema, ensure_ascii=False, indent=2)
@@ -297,6 +325,7 @@ def build_user_prompt(
     *,
     mission_instruction: str,
     context_sections: Sequence[Sequence[str]] | None = None,
+    profile: str | None = None,
 ) -> str:
     """[4] 미션 컨텍스트(대통령 지시문 + 이전 턴 산출물 발췌) + [5] 이번 턴 지시 + 출력 스키마."""
     parts: list[str] = ["## 미션 컨텍스트"]
@@ -306,14 +335,14 @@ def build_user_prompt(
         parts.append("### 이전 턴 산출물 발췌 (최신 우선)")
         for label, body in compacted:
             parts.append(f"#### {label}\n{body}")
-    directive = TURN_DIRECTIVES.get(turn_no)
+    directive = turn_directives_for(profile).get(turn_no)
     if directive is None:
         raise KeyError(f"unknown turn_no: {turn_no}")
     parts.append(f"## 이번 턴 지시 — {turn_label(turn_no)}\n{directive}")
     parts.append(
         "## 출력 형식 (JSON 객체 하나만 출력 — 코드 펜스·설명 금지)\n"
         "아래 예시의 키와 구조를 그대로 따르고, 값은 실제 내용으로 채우세요.\n"
-        + format_schema(turn_no)
+        + format_schema(turn_no, profile)
     )
     return "\n\n".join(parts)
 
@@ -326,6 +355,7 @@ def build_messages(
     memory_hits: Sequence[Mapping[str, Any]] | None = None,
     context_sections: Sequence[Sequence[str]] | None = None,
     memory_enabled: bool = True,
+    profile: str | None = None,
 ) -> list[dict[str, str]]:
     """LLM 에 보낼 messages (system + user) — 조립 순서 [1]~[5]."""
     return [
@@ -334,6 +364,7 @@ def build_messages(
         )},
         {"role": "user", "content": build_user_prompt(
             resident, turn_no, mission_instruction=mission_instruction, context_sections=context_sections,
+            profile=profile,
         )},
     ]
 
@@ -346,11 +377,13 @@ def build_turn_messages_for_handle(
     memory_hits: Sequence[Mapping[str, Any]] | None = None,
     context_sections: Sequence[Sequence[str]] | None = None,
     memory_enabled: bool = True,
+    profile: str | None = None,
 ) -> list[dict[str, str]]:
     resident = require_resident(handle)
     return build_messages(
         resident, turn_no, mission_instruction=mission_instruction,
         memory_hits=memory_hits, context_sections=context_sections, memory_enabled=memory_enabled,
+        profile=profile,
     )
 
 
@@ -359,9 +392,10 @@ def repair_messages(
     previous_content: str,
     error: str,
     turn_no: int,
+    profile: str | None = None,
 ) -> list[dict[str, str]]:
     """JSON 파싱 실패 시 같은 턴에서 1회 형식 복구용 messages."""
-    keys = ", ".join(TURN_SCHEMA_KEYS.get(turn_no, ())) or "turn schema keys"
+    keys = ", ".join(turn_schema_keys(profile, turn_no)) or "turn schema keys"
     messages: list[dict[str, str]] = [dict(m) for m in base_messages]
     messages.append({"role": "assistant", "content": compact_text(previous_content or "", 1200)})
     messages.append({"role": "user", "content": REPAIR_PROMPT_TEMPLATE.format(error=error, keys=keys)})

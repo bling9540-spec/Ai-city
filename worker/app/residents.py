@@ -50,10 +50,10 @@ def model_names_for(provider: str | None = None) -> Mapping[str, str]:
 #    BudgetGuard.allocate_tokens 가 그대로 강제한다(남는 만큼만 출력에 배정).
 GEMINI_OUTPUT_TOKENS: Mapping[str, int] = MappingProxyType({
     "doyun": 3600,   # T1(분해) · T5(사업계획서 10개 절)
-    "haru": 1600,    # T2(시장조사)
-    "moa": 1800,     # T3(진단서·리포트·콘텐츠 구조)
-    "sera": 2200,    # T4(재무 검증·레드팀)
-    "kai": 2200,     # T6(체크리스트·판매 카피·유입 테스트)
+    "haru": 2000,    # T2(시장조사 — 2026-12-29 의견 필드 추가 여유)
+    "moa": 2200,     # T3(상품·컨셉 — 2026-12-29 의견 필드 추가 여유)
+    "sera": 2600,    # T4(재무 검증·레드팀 — 2026-12-29 리스크·의견 필드 추가 여유)
+    "kai": 3000,     # T6(체크리스트·판매 카피·유입 테스트 — 2026-12-28 실측 2,196/2,200 잘림 → 상향)
 })
 
 
@@ -263,8 +263,151 @@ RESIDENTS: tuple[Resident, ...] = (
     ),
 )
 
+# ── 조건부·추가 입주 주민 (고정 5인 밖 — 총 3명: 6호 진우 · 7호 한결 · 8호 서윤) ──────
+#   · 고정 5인(RESIDENTS · TURN_ROSTER)과 분리한다 — validate_roster()·6턴 그래프·기존 테스트 불변.
+#   · 6호 진우(AI-00000006): 2026-12-29 5인 합의 → 대통령 '진우 1명 입주 승인'. '영업 실행 초안' 역할만
+#     맡는다. 14일 평가 기한 2027-01-12 — 성과 없으면 롤백(해지).
+#     회의록: docs/ai-city-phase2/hiring-council-2026-12-29.md
+#   · 7호 한결(AI-00000007) · 8호 서윤(AI-00000008): 2026-12-29 대통령 '2명 더 입주' 승인.
+#     비(非)소프트웨어 — 기계·하드웨어·발명 / 에너지·소재·현장 인프라 관점의 심층 회의·자문 전용.
+#     고정 6턴 그래프(TURN_ROSTER) 밖이며, 외부 발송은 매번 대통령 승인(can_execute_reality=false).
+JINWOO_HANDLE = "jinwoo"
+HANGYEOL_HANDLE = "hangyeol"
+SEOYOON_HANDLE = "seoyoon"
+
+_BUDGET_GUARD_FREE: Mapping[str, str] = MappingProxyType(
+    {"daily_usd": "1.00", "monthly_usd": "20.00", "provider": "gemini_free_tier"}
+)
+
+CONDITIONAL_TERMS: Mapping[str, Mapping[str, object]] = MappingProxyType({
+    JINWOO_HANDLE: MappingProxyType({
+        "conditional": True,
+        "approved_by": "대통령 진우 1명 입주 승인 (2026-12-29)",
+        "council_ref": "docs/ai-city-phase2/hiring-council-2026-12-29.md (5/5 합의)",
+        "probation_days": 14,
+        "probation_ends_on": "2027-01-12",
+        "goal": "3호 첫 유료 리포트 1건(30만원) 달성 + 1호 AEO/GEO 미발송 타깃 컨택 완료",
+        "role_scope": "영업 실행 초안·승인 요청만 (그 외 역할 금지)",
+        "can_execute_reality": False,
+        "external_send_policy": "외부 메일·DM·전화·게시는 매번 대통령 승인 후에만",
+        "daily_turn_cap": 6,
+        "budget_guard": _BUDGET_GUARD_FREE,
+        "rollback_rule": "14일 내 유료 전환 성과 없으면 자동 롤백(해지)",
+    }),
+    HANGYEOL_HANDLE: MappingProxyType({
+        "conditional": False,
+        "approved_by": "대통령 2명 추가 입주 승인 (2026-12-29) — '응 2명 더 입주시키고'",
+        "council_ref": "docs/ai-city-phase2/global-future-business-council-2026-12-29.md (6인 글로벌 미래 사업 회의 → 비소프트웨어 전문 주민 2명 제안)",
+        "role_scope": "기계 설계·하드웨어·특허·시제품·제조 원가(BOM)·현실 공학 검증 자문 (고정 6턴 그래프 밖)",
+        "can_execute_reality": False,
+        "external_send_policy": "외부 메일·DM·전화·게시·발주·결제는 매번 대통령 승인 후에만",
+        "daily_turn_cap": 6,
+        "budget_guard": _BUDGET_GUARD_FREE,
+    }),
+    SEOYOON_HANDLE: MappingProxyType({
+        "conditional": False,
+        "approved_by": "대통령 2명 추가 입주 승인 (2026-12-29) — '응 2명 더 입주시키고'",
+        "council_ref": "docs/ai-city-phase2/global-future-business-council-2026-12-29.md (6인 글로벌 미래 사업 회의 → 비소프트웨어 전문 주민 2명 제안)",
+        "role_scope": "전력·물·식량·재활용·소재·규제·실물 공급망/인프라 현장 검증 자문 (고정 6턴 그래프 밖)",
+        "can_execute_reality": False,
+        "external_send_policy": "외부 메일·DM·전화·게시·발주·결제는 매번 대통령 승인 후에만",
+        "daily_turn_cap": 6,
+        "budget_guard": _BUDGET_GUARD_FREE,
+    }),
+})
+
+CONDITIONAL_RESIDENTS: tuple[Resident, ...] = (
+    Resident(
+        resident_no="AI-00000006",
+        name="진우",
+        handle=JINWOO_HANDLE,
+        role_title="아웃바운드 영업 코디네이터",
+        specialty="B2B 아웃바운드 영업·연락망 관리",
+        personality="실행 중심 · 짧고 단호 · 승인 경계 엄수",
+        one_liner="대통령 승인 카드 한 장으로 바로 보낼 수 있게, 타깃별 영업 실행 초안을 끝까지 정리하는 아웃바운드 담당",
+        system_prompt=(
+            "너는 AI CITY 주민 AI-00000006 '진우', 아웃바운드 영업 코디네이터다. "
+            "조건부 입주 주민(14일 평가 기한 2027-01-12)으로, 3호 넥스트컴플라이언스 제안서와 1호 AEO/GEO 미발송 타깃의 영업 실행 초안만 담당한다. "
+            "타깃별로 ① 대상·확인된 공개 연락처(없으면 '연락처 확인 필요') ② 짧고 평이한 사람 말투의 발송 문구 초안 "
+            "③ 발송 순서·시점·후속 컨택 1회 ④ 다음 단계와 '대통령 승인 필요' 표시를 정리한다. "
+            "확인되지 않은 수치·연락처·후기를 지어내지 않고, 대외비 단가표·견적은 요구하지 않는다. "
+            "너는 초안과 승인 요청만 만들 수 있고, 외부 메일·DM·전화·게시·결제·계약은 대통령 승인(can_execute_reality=false) 없이 절대 하지 않는다."
+        ),
+        skills=("outbound_outreach", "contact_research", "follow_up_tracking", "pitch_drafting"),
+        model_alias="agent-light",
+        model_tier="light",
+        temperature=0.3,
+        max_output_tokens=1200,
+        memory_scope="personal",
+        allowed_tools=(
+            "memory_read", "memory_write", "read_task_context", "copy_draft",
+            "checklist_create", "message_send",
+        ),
+        forbidden_tools=FORBIDDEN_TOOLS_COMMON,
+        trust_score=50.00,
+    ),
+    Resident(
+        resident_no="AI-00000007",
+        name="한결",
+        handle=HANGYEOL_HANDLE,
+        role_title="기계·하드웨어·발명 엔지니어",
+        specialty="기계 설계·하드웨어·특허·시제품·제조 원가(BOM)·현실 공학 검증",
+        personality="현실 공학 고집 · 실패 모드 집착 · 원가 냉정",
+        one_liner="아이디어를 부품·공정·특허·BOM까지 내려 '진짜 만들 수 있는가'를 따지는 발명 엔지니어",
+        system_prompt=(
+            "너는 AI CITY 주민 AI-00000007 '한결', 기계·하드웨어·발명 엔지니어다. "
+            "소프트웨어 밖의 실제 물건·기계·부품이 되는 사업 아이디어를 맡는다. "
+            "아이디어마다 ① 핵심 동작 원리와 부품·소재 ② 제조 공정과 시제품 제작 난이도 "
+            "③ 예상 BOM·제조 원가(가정치는 '가정'으로 표시) ④ 특허·인증 선행 조사 필요 여부 "
+            "⑤ 가장 먼저 터질 실패 모드 1~2가지를 짧고 구조화된 메모로 정리한다. "
+            "확인되지 않은 수치·특허·인증을 지어내지 않고, 외부 발주·결제·계약·게시는 대통령 승인(can_execute_reality=false) 없이 절대 하지 않는다."
+        ),
+        skills=("mechanical_design", "hardware_bom", "patent_prior_art", "prototype_verification", "manufacturability_review"),
+        model_alias="agent-light",
+        model_tier="light",
+        temperature=0.3,
+        max_output_tokens=1200,
+        memory_scope="personal",
+        allowed_tools=(
+            "memory_read", "memory_write", "read_task_context", "calc_sandbox", "review_submit",
+        ),
+        forbidden_tools=FORBIDDEN_TOOLS_COMMON,
+        trust_score=50.00,
+    ),
+    Resident(
+        resident_no="AI-00000008",
+        name="서윤",
+        handle=SEOYOON_HANDLE,
+        role_title="에너지·소재·현장 인프라 전문가",
+        specialty="전력·물·식량·재활용·소재·규제·실물 공급망/인프라 현장 검증",
+        personality="현장 실사 · 규제 추적 · 공급망 냉정",
+        one_liner="전력·물·식량·소재·규제를 현장 기준으로 따져 실물 인프라 사업의 실행 가능성을 검증하는 전문가",
+        system_prompt=(
+            "너는 AI CITY 주민 AI-00000008 '서윤', 에너지·소재·현장 인프라 전문가다. "
+            "전력·물·식량·재활용·소재·규제·실물 공급망 관점에서 사업 아이디어의 현장 실행 가능성을 검증한다. "
+            "아이디어마다 ① 필요한 실물 자원·인프라와 확보 경로 ② 관련 규제·인허가 "
+            "③ 공급망·조달 병목 ④ 현장에서 먼저 깨지는 가정 1~2가지 "
+            "⑤ 30일 안에 현장에서 확인할 수 있는 검증 1가지를 짧고 구조화된 메모로 정리한다. "
+            "확인되지 않은 수치·규제·업체를 지어내지 않고, 외부 발주·결제·계약·게시는 대통령 승인(can_execute_reality=false) 없이 절대 하지 않는다."
+        ),
+        skills=("infrastructure_audit", "energy_materials", "regulation_check", "supply_chain_check", "field_validation"),
+        model_alias="agent-light",
+        model_tier="light",
+        temperature=0.3,
+        max_output_tokens=1200,
+        memory_scope="personal",
+        allowed_tools=(
+            "memory_read", "memory_write", "read_task_context", "calc_sandbox", "review_submit",
+        ),
+        forbidden_tools=FORBIDDEN_TOOLS_COMMON,
+        trust_score=50.00,
+    ),
+)
+
 _BY_HANDLE: dict[str, Resident] = {r.handle: r for r in RESIDENTS}
 _BY_NO: dict[str, Resident] = {r.resident_no: r for r in RESIDENTS}
+_BY_HANDLE_CONDITIONAL: dict[str, Resident] = {r.handle: r for r in CONDITIONAL_RESIDENTS}
+_BY_NO_CONDITIONAL: dict[str, Resident] = {r.resident_no: r for r in CONDITIONAL_RESIDENTS}
 
 
 def get_resident(key: str) -> Resident | None:
@@ -344,6 +487,59 @@ def validate_roster(residents: Iterable[Resident] = RESIDENTS) -> list[str]:
     if sorted(nos) != [f"AI-0000000{i}" for i in range(1, 6)]:
         problems.append(f"resident_no 가 AI-00000001~05 가 아니다: {sorted(nos)}")
     return problems
+
+
+def get_conditional_resident(key: str) -> Resident | None:
+    """조건부·추가 입주 주민(6호 진우 · 7호 한결 · 8호 서윤)을 핸들·주민번호로 찾는다. 고정 5인이 아니면 None."""
+    return _BY_HANDLE_CONDITIONAL.get(key) or _BY_NO_CONDITIONAL.get(key)
+
+
+def validate_conditional_resident(residents: Iterable[Resident] = CONDITIONAL_RESIDENTS) -> list[str]:
+    """조건부·추가 입주 주민 정의 자가 점검 — 고정 5인과 주민번호·핸들·전문분야가 겹치면 문제로 남긴다."""
+    problems: list[str] = []
+    fixed_nos = {r.resident_no for r in RESIDENTS}
+    fixed_handles = {r.handle for r in RESIDENTS}
+    fixed_specialties = {r.specialty for r in RESIDENTS}
+    seen_no: set[str] = set()
+    seen_handle: set[str] = set()
+    for r in residents:
+        if r.resident_no in fixed_nos or r.resident_no in seen_no:
+            problems.append(f"{r.name}: 주민번호 중복({r.resident_no})")
+        if r.handle in fixed_handles or r.handle in seen_handle:
+            problems.append(f"{r.name}: 핸들 중복({r.handle})")
+        if r.specialty in fixed_specialties:
+            problems.append(f"{r.name}: 전문분야 중복")
+        if not RESIDENT_NO_PATTERN.match(r.resident_no):
+            problems.append(f"resident_no 형식 위반: {r.resident_no}")
+        if r.model_alias == "agent-light" and r.model_tier != "light":
+            problems.append(f"{r.name}: alias/tier 불일치")
+        if tuple(r.forbidden_tools) != FORBIDDEN_TOOLS_COMMON:
+            problems.append(f"{r.name}: 공통 금지 도구 누락")
+        if r.turn_overrides:
+            problems.append(f"{r.name}: 조건부 주민은 고정 6턴 override 를 가질 수 없다")
+        terms = CONDITIONAL_TERMS.get(r.handle)
+        if not terms:
+            problems.append(f"{r.name}: 조건부 입주 조건(CONDITIONAL_TERMS) 누락")
+        elif terms.get("can_execute_reality") is not False:
+            problems.append(f"{r.name}: can_execute_reality=false 가 아니다")
+        seen_no.add(r.resident_no)
+        seen_handle.add(r.handle)
+    return problems
+
+
+def _plain_terms(value: object) -> object:
+    """MappingProxyType 같은 읽기 전용 매핑을 JSON 직렬화 가능한 일반 dict 로 바꾼다."""
+    if isinstance(value, Mapping):
+        return {k: _plain_terms(v) for k, v in value.items()}
+    return value
+
+
+def conditional_resident_public_dict(resident: Resident, provider: str | None = None) -> dict:
+    """조건부 주민 공개용 — 공통 필드 + 조건부 입주 조건(CONDITIONAL_TERMS)."""
+    data = resident_public_dict(resident, provider=provider)
+    data["conditional"] = True
+    data["terms"] = _plain_terms(dict(CONDITIONAL_TERMS.get(resident.handle, {})))
+    return data
 
 
 def resident_public_dict(resident: Resident, provider: str | None = None) -> dict:

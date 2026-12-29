@@ -49,11 +49,14 @@ from .prompts import (
     TURN_SCHEMA_KEYS,
     build_messages,
     compact_text,
+    normalize_profile,
     parse_json_output,
     repair_messages,
     turn_label,
+    turn_schema_keys,
 )
 from .residents import (
+    JINWOO_HANDLE,
     TURN_ROSTER,
     Resident,
     max_output_for,
@@ -95,6 +98,34 @@ TURN_SPECS: tuple[dict[str, Any], ...] = (
 TURN_SPEC_BY_NO: dict[int, dict[str, Any]] = {int(s["turn_no"]): s for s in TURN_SPECS}
 MAX_TURNS_ABSOLUTE = 6
 
+# 매일 신규 사업 아이디어 미션(profile='daily_idea')의 턴 제목·산출물 — 담당 주민·턴 번호는 동일
+DAILY_IDEA_TURN_SPECS: tuple[dict[str, Any], ...] = (
+    {"turn_no": 1, "handle": "doyun", "task_type": "mission", "deliverable": "task_assignment",
+     "message_type": "task_assignment", "title": "미션 분해 → 새 사업 아이디어 후보 3개·추천 1개·업무 분배", "artifact": "T1-task-assignment.md"},
+    {"turn_no": 2, "handle": "haru", "task_type": "research", "deliverable": "research_memo",
+     "message_type": "result", "title": "시장조사 — 수요·지불 이유·경쟁·대체재·채널·데이터 공백", "artifact": "T2-research.md"},
+    {"turn_no": 3, "handle": "moa", "task_type": "concept", "deliverable": "concept_brief",
+     "message_type": "result", "title": "상품·컨셉 설계 — 상품명·라인업·가격안·차별화·제외", "artifact": "T3-concept.md"},
+    {"turn_no": 4, "handle": "sera", "task_type": "finance_review", "deliverable": "finance_review",
+     "message_type": "review", "title": "재무·손익 검증(레드팀) — findings·단위 경제성·3시나리오·BEP·리스크", "artifact": "T4-finance-review.md"},
+    {"turn_no": 5, "handle": "doyun", "task_type": "proposal", "deliverable": "business_plan",
+     "message_type": "proposal_link", "title": "통합 → 새 사업 아이디어 기획서·제안서 + 승인 요청", "artifact": "T5-business-plan.md"},
+    {"turn_no": 6, "handle": "kai", "task_type": "ops", "deliverable": "ops_checklist",
+     "message_type": "result", "title": "30일 실행 체크리스트·수동 입력 양식·판매 카피·초기 유입 테스트",
+     "artifact": "T6-ops-checklist.md"},
+)
+TURN_SPECS_BY_PROFILE: dict[str, tuple[dict[str, Any], ...]] = {
+    "pilot": TURN_SPECS,
+    "daily_idea": DAILY_IDEA_TURN_SPECS,
+}
+
+
+def _turn_spec(profile: str, turn_no: int) -> dict[str, Any]:
+    for spec in TURN_SPECS_BY_PROFILE[normalize_profile(profile)]:
+        if int(spec["turn_no"]) == int(turn_no):
+            return spec
+    raise MissionError(f"7번째 턴은 존재하지 않습니다 (turn_no={turn_no})", code="turn_cap", status_code=422)
+
 
 def _spec(turn_no: int) -> dict[str, Any]:
     spec = TURN_SPEC_BY_NO.get(turn_no)
@@ -131,6 +162,7 @@ def plan_mission_dry_run(
     *,
     instruction: str | None = None,
     title: str | None = None,
+    profile: str | None = None,
     today_spent_usd: Decimal | float | str = 0,
     month_spent_usd: Decimal | float | str | None = None,
     kill_switch_active: bool = False,
@@ -139,6 +171,8 @@ def plan_mission_dry_run(
 ) -> dict:
     """1호 파일럿 6턴 dry-run — 가드 판정·비용 추정(pilot_runner) + 턴별 프롬프트 조립 미리보기."""
     settings = settings or Settings.from_env()
+    profile = normalize_profile(profile)
+    specs = TURN_SPECS_BY_PROFILE[profile]
     instruction_text = instruction or PILOT_INSTRUCTION
     title_text = title or PILOT_TITLE
     month_val = today_spent_usd if month_spent_usd is None else month_spent_usd
@@ -159,7 +193,7 @@ def plan_mission_dry_run(
     )
 
     placeholders: list[tuple[str, str]] = []
-    for rec, plan_turn in zip(report["turns"], TURN_PLAN):
+    for rec, plan_turn, spec in zip(report["turns"], TURN_PLAN, specs):
         resident = require_resident(plan_turn.agent_handle)
         resolution = resolve_model(resident, plan_turn.turn_no, provider=settings.llm_provider)
         context = list(placeholders)
@@ -167,6 +201,7 @@ def plan_mission_dry_run(
             resident, plan_turn.turn_no, mission_instruction=instruction_text,
             memory_hits=None, context_sections=context,
             memory_enabled=bool(settings.embedding_enabled),
+            profile=profile,
         )
         system_text = messages[0]["content"]
         user_text = messages[1]["content"]
@@ -175,16 +210,17 @@ def plan_mission_dry_run(
             "user_chars": len(user_text),
             "estimated_prompt_tokens": estimate_prompt_tokens(messages),
             "typical_prompt_tokens": plan_turn.typical_prompt_tokens,
-            "schema_keys": list(TURN_SCHEMA_KEYS[plan_turn.turn_no]),
-            "deliverable": plan_turn.deliverable,
+            "schema_keys": list(turn_schema_keys(profile, plan_turn.turn_no)),
+            "deliverable": spec["deliverable"],
             "model_alias": resolution.model_alias,
             "model_tier": resolution.model_tier,
             "override_tier": resolution.override,
-            "artifact_name": _spec(plan_turn.turn_no)["artifact"],
+            "artifact_name": spec["artifact"],
         }
         # 다음 턴 프리뷰용 자리표시자 (실제 내용 아님 — 글자 수만 비슷하게 자리만 잡는다)
-        placeholders.append((f"T{plan_turn.turn_no} {resident.name} — {plan_turn.title} (실행 시 생성)", "…"))
+        placeholders.append((f"T{plan_turn.turn_no} {resident.name} — {spec['title']} (실행 시 생성)", "…"))
     report["prompt_build_version"] = "v1.1"
+    report["profile"] = profile
     return report
 
 
@@ -259,6 +295,60 @@ def _maybe_upload_artifact(
     return info
 
 
+def _maybe_queue_jinwoo_sales_draft(
+    db: SupabaseDB,
+    audit: AuditLogger,
+    *,
+    profile: str,
+    parsed: Mapping[str, Any],
+    agents: Mapping[str, Mapping[str, Any]],
+    mission_id: str,
+    parent_task_id: str | None,
+    creator_agent_id: str | None,
+    now: datetime,
+) -> dict | None:
+    """daily_idea T6 → 조건부 주민 진우(아웃바운드 영업 코디네이터)에게 '영업 실행 초안' 업무를 대기열로 잠근다.
+
+    · 진우는 고정 6턴 그래프(TURN_ROSTER) 밖의 조건부 주민이다 — 새 턴·새 LLM 호출 없이, T6가 만든
+      영업 실행 초안(sales_execution_draft)을 진우 앞으로 넘기는 tasks 행 1개만 추가한다.
+    · ai_agents 에 진우(handle=jinwoo) 행이 없거나 active 가 아니면(예: 테스트 페이크 DB·5인 체제) 아무것도 하지 않는다.
+    · 외부 발송은 하지 않는다 — 대통령 승인(can_execute_reality=false) 전 '발송 잠금' 상태의 초안 업무만 만든다.
+    """
+    if profile != "daily_idea":
+        return None
+    jinwoo = agents.get(JINWOO_HANDLE)
+    if not jinwoo or str(jinwoo.get("status") or "active") != "active":
+        return None
+    draft = parsed.get("sales_execution_draft")
+    draft_items = [dict(d) for d in draft if isinstance(d, Mapping)] if isinstance(draft, list) else []
+    copy_block = parsed.get("sales_channel_copy") if isinstance(parsed.get("sales_channel_copy"), Mapping) else {}
+    outreach = copy_block.get("outreach_messages") if isinstance(copy_block.get("outreach_messages"), Mapping) else {}
+    task = db.create_task(
+        mission_id=mission_id, task_type="ops",
+        title="진우 — 타깃별 영업 실행 초안 (대통령 승인 전 발송 잠금)",
+        description=("daily_idea T6 영업 실행 초안. 외부 발송·연락은 대통령 승인(can_execute_reality=false) 후에만 실행한다."),
+        assigned_agent_id=jinwoo.get("id"), created_by_agent_id=creator_agent_id,
+        status="queued", priority=2, turn_no=None, parent_task_id=parent_task_id,
+        input_data={
+            "source_turn": 6,
+            "approval_locked": True,
+            "can_execute_reality": False,
+            "sales_execution_draft": draft_items[:3],
+            "outreach_messages": dict(outreach) if outreach else {},
+        },
+    )
+    audit.log(
+        "task.assigned",
+        summary="진우 — 타깃별 영업 실행 초안 업무 연결 (대통령 승인 전 발송 잠금)",
+        actor_type="worker", actor_agent_id=jinwoo.get("id"),
+        entity_type="tasks", entity_id=task.get("id"), severity="info",
+        details={"mission_id": mission_id, "agent": JINWOO_HANDLE, "approval_locked": True,
+                 "draft_count": len(draft_items)},
+        occurred_at=now,
+    )
+    return task
+
+
 def _submit_proposal_from_t5(
     db: SupabaseDB,
     audit: AuditLogger,
@@ -273,12 +363,13 @@ def _submit_proposal_from_t5(
     redteam_findings_count: int,
     now: datetime,
     artifact_path: str | None = None,
+    default_title: str = "AI 검색 노출(AEO/GEO) 정밀 진단 상품 기획서·제안서 (1차안)",
 ) -> tuple[dict, dict]:
     """T5 출력 → proposals(status=submitted) + approvals(status=pending, business_plan)."""
     doyun = agents["doyun"]
     sera = agents.get("sera")
     content_md = str(parsed.get("business_plan_md") or "").strip() or raw_content
-    proposal_title = str(parsed.get("title") or "AI 검색 노출(AEO/GEO) 정밀 진단 상품 기획서·제안서 (1차안)")[:200]
+    proposal_title = str(parsed.get("title") or default_title)[:200]
     summary = str(parsed.get("summary") or "")
     expected_revenue_krw = _parse_nonneg_int(parsed.get("expected_revenue_krw"))
     expected_cost_krw = _parse_nonneg_int(parsed.get("expected_cost_krw"))
@@ -341,6 +432,22 @@ def _submit_proposal_from_t5(
     request_summary = str(
         approval_spec.get("request_summary") or parsed.get("request_summary") or summary
     )
+    payload: dict[str, Any] = {
+        "scenario": "base",
+        "decision_points": decision_points,
+        "redteam_findings_count": redteam_findings_count,
+        "unresolved_flags": unresolved,
+        "reality_action_items": reality_items,
+        "t4_verdict": t4_verdict,
+    }
+    # daily_idea 프로필 — 대통령 요청 3요소(주민 추천 의견 · 수익 근거 · 핵심 질문 1개)를 승인 스냅샷에 보존한다
+    key_question = str(parsed.get("key_question") or "").strip()
+    if key_question:
+        payload["key_question"] = key_question
+    if parsed.get("recommendation"):
+        payload["recommendation"] = parsed.get("recommendation")
+    if parsed.get("revenue_rationale"):
+        payload["revenue_rationale"] = parsed.get("revenue_rationale")
     approval = db.create_approval(
         proposal_id=proposal["id"],
         mission_id=mission_id,
@@ -351,14 +458,7 @@ def _submit_proposal_from_t5(
         expected_revenue_krw=expected_revenue_krw,
         virtual_revenue_credit=0,
         expected_cost_krw=expected_cost_krw,
-        payload={
-            "scenario": "base",
-            "decision_points": decision_points,
-            "redteam_findings_count": redteam_findings_count,
-            "unresolved_flags": unresolved,
-            "reality_action_items": reality_items,
-            "t4_verdict": t4_verdict,
-        },
+        payload=payload,
         expires_in_hours=72,
         now=now,
     )
@@ -384,6 +484,7 @@ def run_mission_live(
     president: Any,
     instruction: str | None = None,
     title: str | None = None,
+    profile: str | None = None,
     mission_id: str | None = None,
     max_usd: Decimal | float | str | None = None,
     audit: AuditLogger | None = None,
@@ -406,6 +507,12 @@ def run_mission_live(
     if db is None:
         raise MissionError("DB 가 연결되지 않았습니다", code="db_not_configured", status_code=503)
     now = now or datetime.now(timezone.utc)
+    profile = normalize_profile(profile)
+    turn_specs = TURN_SPECS_BY_PROFILE[profile]
+    default_t5_title = (
+        "새 사업 아이디어 사업계획서 (1차안)" if profile == "daily_idea"
+        else "AI 검색 노출(AEO/GEO) 정밀 진단 상품 기획서·제안서 (1차안)"
+    )
     instruction_text = instruction or PILOT_INSTRUCTION
     title_text = (title or PILOT_TITLE)[:200]
     mission_id = mission_id or str(uuid4())
@@ -480,7 +587,7 @@ def run_mission_live(
     redteam_findings_count = 0
     turns_completed = 0
 
-    for spec in TURN_SPECS:
+    for spec in turn_specs:
         turn_no = int(spec["turn_no"])
         if turn_no > max_turns:
             stop_reason = "turn_cap"
@@ -527,6 +634,7 @@ def run_mission_live(
             resident, turn_no, mission_instruction=instruction_text,
             memory_hits=turn_memory_hits, context_sections=context_sections,
             memory_enabled=bool(settings.embedding_enabled) or memory_hits is not None,
+            profile=profile,
         )
         messages_for_call = base_messages
         repair_used = False
@@ -576,7 +684,7 @@ def run_mission_live(
                 break
             if not repair_used:
                 repair_used = True
-                messages_for_call = repair_messages(base_messages, call_result.content or "", parse_error or "", turn_no)
+                messages_for_call = repair_messages(base_messages, call_result.content or "", parse_error or "", turn_no, profile=profile)
                 continue
             break
 
@@ -730,6 +838,7 @@ def run_mission_live(
                 t4_done=t4_done, t4_verdict=t4_verdict, redteam_findings_count=redteam_findings_count,
                 now=now,
                 artifact_path=(artifact_info.get("artifact_path") if artifact_info.get("uploaded") else None),
+                default_title=default_t5_title,
             )
             rec["proposal_id"] = proposal.get("id")
             rec["approval_id"] = approval.get("id")
@@ -740,6 +849,22 @@ def run_mission_live(
             rec["traffic_test_present"] = isinstance(parsed.get("initial_traffic_test"), Mapping)
             rec["checklist_count"] = len(parsed.get("checklist") or []) if isinstance(parsed.get("checklist"), list) else 0
             rec["context_key_saved"] = "sales_channel_copy" in parsed or "initial_traffic_test" in parsed
+            # 조건부 주민 진우 — T6 영업 실행 초안을 진우 앞 업무(tasks)로 연결 (승인 전 발송 잠금, 새 턴·LLM 호출 0)
+            draft = parsed.get("sales_execution_draft")
+            rec["sales_execution_draft_count"] = len(draft) if isinstance(draft, list) else 0
+            try:
+                jinwoo_task = _maybe_queue_jinwoo_sales_draft(
+                    db, audit, profile=profile, parsed=parsed, agents=agents,
+                    mission_id=mission_id, parent_task_id=mission_task["id"],
+                    creator_agent_id=agents["kai"].get("id") or agents["doyun"].get("id"),
+                    now=now,
+                )
+            except Exception as e:  # 진우 업무 연결 실패가 이미 만든 제안·승인 요청을 막지 않는다
+                jinwoo_task = None
+                rec["jinwoo_task_error"] = str(e)[:200]
+            if jinwoo_task:
+                rec["jinwoo_task_id"] = jinwoo_task.get("id")
+                rec["jinwoo_agent_id"] = agents[JINWOO_HANDLE].get("id")
 
         turn_records.append(rec)
 
@@ -748,7 +873,7 @@ def run_mission_live(
             break
 
     # ── 3. 마무리 ──
-    completed_all = stop_reason is None and turns_completed >= min(max_turns, len(TURN_SPECS))
+    completed_all = stop_reason is None and turns_completed >= min(max_turns, len(turn_specs))
     try:
         db.close_conversation(conversation_id, status="closed")
     except Exception:
@@ -793,6 +918,7 @@ def run_mission_live(
     return {
         "mode": "live",
         "live": True,
+        "profile": profile,
         "llm_called": llm_calls > 0,
         "llm_calls": llm_calls,
         "db_connected": True,

@@ -59,7 +59,15 @@ from .db import (
 from .llm_client import LiteLLMBackend
 from .mission_graph import MissionError, decide_approval, plan_mission_dry_run, run_mission_live
 from .pilot_runner import DryRunOptions, run_pilot_dry_run, summarize_for_log
-from .residents import RESIDENTS, resident_public_dict, validate_roster
+from .prompts import normalize_profile
+from .residents import (
+    CONDITIONAL_RESIDENTS,
+    RESIDENTS,
+    conditional_resident_public_dict,
+    resident_public_dict,
+    validate_conditional_resident,
+    validate_roster,
+)
 
 app = FastAPI(
     title="AI CITY Worker (Phase 1 v1.1 · Phase 2 integration-ready · Stage 3 local features)",
@@ -166,6 +174,7 @@ class DryRunRequest(BaseModel):
 class MissionRunRequest(BaseModel):
     title: str | None = Field(None, max_length=200, description="미션 제목 (비우면 1호 파일럿 제목)")
     instruction: str | None = Field(None, max_length=20000, description="대통령 지시문 (비우면 1호 파일럿 표준 입력문)")
+    profile: str | None = Field(None, max_length=40, description="프롬프트 프로필: pilot(1호 파일럿 AEO/GEO, 기본) | daily_idea(매일 신규 사업 아이디어)")
     dry_run: bool | None = Field(None, description="true 면 미리보기만 (LLM 0회 · DB 쓰기 0회). 기본값")
     live: bool = Field(False, description="true 면 실제 6턴 실행 (대통령 JWT · DB · LLM 키 필요)")
     max_usd: float | None = Field(None, gt=0, le=1.0, description="미션 전체 비용 상한(USD) — 선택. 예약액이 넘으면 차단")
@@ -289,6 +298,12 @@ def list_residents(settings: Settings = Depends(get_settings)) -> dict:
         "llm_provider": settings.llm_provider,
         "count": len(RESIDENTS),
         "residents": [resident_public_dict(r, provider=settings.llm_provider) for r in RESIDENTS],
+        # 고정 5인 밖 주민 (2026-12-29 — 6호 진우 조건부 입주 · 7호 한결 · 8호 서윤 입주, 고정 5인·TURN_ROSTER 와 분리). 문제가 있으면 빈 목록 + problems 로 알린다.
+        "conditional_residents": (
+            [conditional_resident_public_dict(r, provider=settings.llm_provider) for r in CONDITIONAL_RESIDENTS]
+            if not validate_conditional_resident() else []
+        ),
+        "conditional_resident_problems": validate_conditional_resident(),
     }
 
 
@@ -411,10 +426,14 @@ def missions_run(
     if req.dry_run is True and req.live:
         raise HTTPException(status_code=422, detail={"code": "conflicting_flags",
                                                      "message": "dry_run=true 와 live=true 는 함께 쓸 수 없습니다."})
+    try:
+        profile = normalize_profile(req.profile)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail={"code": "unknown_profile", "message": str(e)}) from e
     if not req.live:
         try:
             report = plan_mission_dry_run(
-                settings, instruction=req.instruction, title=req.title,
+                settings, instruction=req.instruction, title=req.title, profile=profile,
             )
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
@@ -448,7 +467,7 @@ def missions_run(
     try:
         result = run_mission_live(
             settings=settings, db=db, backend=backend, president=president,
-            instruction=req.instruction, title=req.title, max_usd=req.max_usd, audit=audit,
+            instruction=req.instruction, title=req.title, profile=profile, max_usd=req.max_usd, audit=audit,
         )
     except NotConfiguredError as e:
         raise HTTPException(status_code=503, detail=e.to_dict()) from e
